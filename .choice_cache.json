@@ -1,0 +1,1 @@
+{"target_object": "The Ashen Throne", "choices": [{"text": "Simply observe the The Ashen Throne.", "action": "observe"}, {"text": "Turn your attention elsewhere.", "action": "leave"}, {"text": "Channel your inner hope into the The Ashen Throne, a flicker of light against the dark.", "action": "imbue:Hope"}]}

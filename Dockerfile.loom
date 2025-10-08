@@ -1,0 +1,7 @@
+# /epoch_phase_1/Dockerfile.loom
+
+FROM python:3.11-slim
+WORKDIR /app
+RUN pip install httpx
+COPY loom_v1.py /app/
+CMD ["python", "loom_v1.py"]

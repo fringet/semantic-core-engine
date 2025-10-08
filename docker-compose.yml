@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  # The Database
+  database:
+    image: neo4j:5.13
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/password
+      - NEO4J_PLUGINS=["apoc"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+
+  # The Core API (The World's Memory)
+  semantic-core-api:
+    build: ./semantic-core-api
+    ports:
+      - "8000:8000"
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      - WEAVER_API_URL=http://genome-weaver-service:8001
+
+  # The Weaver Service (The World's Voice)
+  genome-weaver-service:
+    build: ./genome-weaver-service
+    ports:
+      - "8001:8001"
+
+  # The Loom (The World's Consciousness)
+  # --- THIS SECTION IS NOW CORRECTED ---
+  the-loom:
+    build:
+      context: .
+      dockerfile: Dockerfile.loom
+    depends_on:
+      - semantic-core-api
+      - genome-weaver-service
+
+  # The World Clock (The World's Heartbeat)
+  world-clock-service:
+    build: ./world-clock-service
+    depends_on:
+      - semantic-core-api

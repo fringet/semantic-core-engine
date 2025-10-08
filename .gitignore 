@@ -1,0 +1,29 @@
+# .gitignore dosya içeriği
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv
+venv/
+
+# Docker ve Loglar
+*.log
+*.out
+.DS_Store
+
+# Model ve Büyük Veri
+# Modelleri (Llama/Mistral) GitHub'a göndermeyin, model dosyaları çok büyük olur.
+# Dockerfile bu modelleri zaten Hugging Face'ten çekiyor.
+
+# Ortam Değişkenleri ve Gizli Anahtarlar
+.env
+
+# Docker
+# Container'ların kendisi, cache ve volume'ler
+/volumes
+.dockerignore
+
+# Neo4j Veritabanı
+/data  # Eğer Neo4j verilerini yerel tutuyorsanız

@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EPOCH - The Vibescreen</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <style>
+        :root { 
+            --font-size: 16px; 
+        }
+        body { 
+            display: grid; 
+            grid-template-columns: 375px 1fr 450px; 
+            height: 100vh; 
+            margin: 0; 
+            font-size: var(--font-size); 
+            overflow: hidden; 
+        }
+        main { display: flex; flex-direction: column; height: 100vh; padding: 1.5rem; box-sizing: border-box;}
+        .column-left, .column-right { padding: 1.5rem; overflow-y: auto; background-color: var(--pico-card-background-color); }
+        .column-left { border-right: 1px solid var(--pico-card-border-color); }
+        .column-right { border-left: 1px solid var(--pico-card-border-color); }
+        
+        #graph-container { flex-grow: 1; border: 1px solid var(--pico-card-border-color); background-color: #111922; border-radius: var(--pico-border-radius); }
+        
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        #node-inspector hgroup { padding: 0; margin-bottom: 1.5rem; border-bottom: 1px solid var(--pico-card-border-color); }
+        #node-inspector h4, #node-inspector h6 { margin: 0; }
+        #node-inspector p { margin-bottom: 0.5rem; font-size: 0.9em; }
+        #node-inspector code { background-color: var(--pico-code-background-color); padding: 0.2rem 0.4rem; border-radius: var(--pico-border-radius); }
+        #loom-status-feed { font-family: monospace; font-size: 0.85em; white-space: pre; background: var(--pico-code-background-color); padding: 0.5rem; border-radius: var(--pico-border-radius); }
+        .lenses { margin-block: 1rem; }
+        .lenses button.active { background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); }
+        .motif-item { display: flex; justify-content: space-between; align-items: center; }
+        .motif-item button { font-size: 0.7em; padding: 0.1rem 0.4rem; margin: 0 !important; }
+        #chronicle-feed article { margin-bottom: 0.5rem; padding: 0.75rem; }
+        #chronicle-feed small { color: var(--pico-muted-color); }
+    </style>
+</head>
+<body>
+    <aside class="column-left">
+        <hgroup><h1>EPOCH</h1><p>The Living Chronicle</p></hgroup>
+        <nav>
+            <ul>
+                <li><a href="#" role="button" class="contrast outline tab-link active" data-tab="chronicle-container">Chronicle</a></li>
+                <li><a href="#" role="button" class="contrast outline tab-link" data-tab="gardener">Gardener's Shed</a></li>
+            </ul>
+        </nav>
+        
+        <div id="chronicle-container" class="tab-content active">
+            <h6>Chronicle Feed</h6>
+            <div class="grid">
+                <button class="outline" onclick="filterFeed('all')">All</button>
+                <button class="outline" onclick="filterFeed('Player Action')">Player</button>
+                <button class="outline" onclick="filterFeed('Loom')">Loom</button>
+                <button class="outline" onclick="filterFeed('Ecosystem')">Ecosystem</button>
+            </div>
+            <div id="chronicle-feed" style="max-height: 60vh; overflow-y: auto; margin-top: 1rem;">
+                <span aria-busy="true">Loading recent events...</span>
+            </div>
+        </div>
+
+        <div id="gardener" class="tab-content">
+             <article>
+                <header><h6>Seed a New Glimmer</h6></header>
+                <textarea id="glimmer-text" placeholder="The text of the rumor or prophecy..."></textarea>
+                <input id="glimmer-target" type="text" placeholder="Target Object/Region Name (e.g., King's_Statue)">
+                <button onclick="seedGlimmer()">Release into the Whispers</button>
+            </article>
+            <article>
+                <header><h6>Propose a Tension Point</h6></header>
+                <input id="tension-node1" type="text" placeholder="Faction or Region Name 1">
+                <input id="tension-node2" type="text" placeholder="Faction or Region Name 2">
+                <input id="tension-type" type="text" placeholder="Type of Tension (e.g., Growing_Mistrust)">
+                <button onclick="proposeTension()">Nudge the Loom</button>
+            </article>
+        </div>
+    </aside>
+
+    <main>
+        <div class="lenses grid">
+            <button class="outline active" data-lens="structural" onclick="applyLens('structural', this)">Structural Lens</button>
+            <button class="outline" data-lens="potency" onclick="applyLens('potency', this)">Potency Lens</button> <button class="outline" data-lens="political" onclick="applyLens('political', this)">Political Lens</button>
+            <button class="outline" data-lens="historical" onclick="applyLens('historical', this)">Activity Lens</button>
+        </div>
+        <div id="graph-container"></div>
+    </main>
+
+    <aside class="column-right">
+        <div id="node-inspector">
+            <h6>Node Inspector</h6>
+            <p>Click a node on the map to inspect its Semantic Genome.</p>
+        </div>
+        <hr>
+        <h6>Loom Status</h6>
+        <div id="loom-status-feed">Connecting...</div>
+    </aside>
+
+    <script>
+        let network = null;
+        let nodes, edges;
+        let currentLens = 'structural'; 
+        const originalNodeData = {};
+
+        // --- NEW: Define our group colors for the Structural Lens ---
+        const groupColors = {
+            Player: { background: '#FFD700', border: '#FFFFFF' },
+            NPC: { background: '#97C2FC', border: '#FFFFFF' },
+            Region: { background: 'rgba(50, 50, 60, 0.5)', border: '#FFFFFF' },
+            WorldObject: { background: '#DAA520', border: '#FFFFFF' },
+            Glimmer: { background: '#FFFFFF', border: '#CCCCCC' },
+            WorldEvent: { background: '#9370DB', border: '#FFFFFF' },
+            Motif: { background: '#20B2AA', border: '#FFFFFF' },
+            Faction: { background: '#A52A2A', border: '#FFFFFF' },
+            Book: { background: '#D2B48C', border: '#FFFFFF' },
+            default: { background: '#808080', border: '#CCCCCC' }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            setupTabs();
+            fetchInitialData();
+            setInterval(fetchLoomStatus, 5000);
+            setInterval(fetchWorldEvents, 7000);
+            setInterval(() => applyLens(currentLens, null, true), 30000); // Gentle refresh
+        });
+
+        function setupTabs() {
+            const tabs = document.querySelectorAll('.tab-link');
+            const contents = document.querySelectorAll('.tab-content');
+            tabs.forEach(tab => {
+                tab.addEventListener('click', e => {
+                    e.preventDefault();
+                    tabs.forEach(t => t.classList.remove('active'));
+                    contents.forEach(c => c.classList.remove('active'));
+                    tab.classList.add('active');
+                    document.getElementById(tab.dataset.tab).classList.add('active');
+                });
+            });
+        }
+
+        async function fetchInitialData() {
+            try {
+                const graphRes = await fetch('/admin/graph_snapshot');
+                if (!graphRes.ok) throw new Error('API request failed');
+                const graphData = await graphRes.json();
+                initializeNetwork(graphData);
+            } catch (error) {
+                document.getElementById('graph-container').innerHTML = `<p style="padding: 1rem;">Error connecting to API. Is the server running and seeded?</p>`;
+            }
+        }
+        
+        function initializeNetwork(graphData) {
+            const regionPositions = { "Ashvale": {x: -400, y: -250}, "Gleamreach": {x: 400, y: -250}, "The_Hollow_Sea": {x: 450, y: 250}, "The_Iron_Belt": {x: -450, y: 250}, "Umbradawn": {x: 0, y: 100} };
+            
+            const processedNodes = graphData.nodes.map(n => {
+                const isRegion = n.group === 'Region';
+                const node = {
+                    id: n.id,
+                    label: n.name,
+                    group: n.group,
+                    shape: isRegion ? 'box' : (n.group === 'Glimmer' ? 'diamond' : 'dot'),
+                    size: isRegion ? 40 : 15,
+                    x: isRegion ? regionPositions[n.name.replace(/ /g, '_')]?.x : undefined,
+                    y: isRegion ? regionPositions[n.name.replace(/ /g, '_')]?.y : undefined,
+                    fixed: isRegion,
+                    font: { size: isRegion ? 20 : 14, color: '#ffffff' }
+                };
+                originalNodeData[n.id] = { ...node }; 
+                return node;
+            });
+
+            nodes = new vis.DataSet(processedNodes);
+            edges = new vis.DataSet(graphData.links);
+            
+            const container = document.getElementById('graph-container');
+            const options = {
+                edges: { color: { color: 'rgba(150,150,150,0.5)', highlight: '#ffffff' }, font: { color: 'white', align: 'top', size: 10 }, smooth: { type: 'cubicBezier' } },
+                physics: { stabilization: false, barnesHut: { gravitationalConstant: -8000, springConstant: 0.05, springLength: 200 } },
+                interaction: { hover: true },
+            };
+            network = new vis.Network(container, { nodes, edges }, options);
+            network.on("click", params => { if (params.nodes.length > 0) inspectNode(params.nodes[0]); });
+
+            applyLens(currentLens);
+        }
+        
+        // --- NEW HELPER: Calculates total incoming/outgoing potency for each node ---
+        function calculatePotencyMap(graphData) {
+            const potencyMap = {};
+            const hasMotifLinks = graphData.links.filter(l => l.label === 'HAS_MOTIF');
+
+            hasMotifLinks.forEach(link => {
+                // APPROXIMATION LOGIC (since /graph_snapshot doesn't return edge properties):
+                // We use the node group to approximate the default potency set in the API.
+                let potency = 1; 
+                const sourceGroup = originalNodeData[link.from]?.group;
+
+                if (sourceGroup === 'Player') potency = 3;
+                else if (sourceGroup === 'WorldObject' || sourceGroup === 'Region') potency = 1;
+                else if (sourceGroup === 'NPC') potency = 2;
+
+                // Accumulate potency for both the source (out) and target (in)
+                potencyMap[link.from] = (potencyMap[link.from] || 0) + potency;
+                potencyMap[link.to] = (potencyMap[link.to] || 0) + potency;
+            });
+            return potencyMap;
+        }
+
+
+        // --- NEW HELPER: Calculates the color based on the emergent Atmosphere Motifs ---
+        function calculateAtmosphereColor(atmosphere) {
+            if (atmosphere.length === 0) return 'rgba(64, 64, 64, 0.7)'; // Dim gray for silent regions
+            
+            // Simple color mapping based on dominant motifs
+            if (atmosphere.some(m => m.includes('Fear') || m.includes('Grief') || m.includes('Vengeance'))) {
+                return '#8B0000'; // Dark Red (Conflict/Grief)
+            }
+            if (atmosphere.some(m => m.includes('Hope') || m.includes('Curiosity') || m.includes('Peace'))) {
+                return '#006400'; // Dark Green (Hope/Renewal)
+            }
+            if (atmosphere.some(m => m.includes('Order') || m.includes('Military') || m.includes('Vow'))) {
+                return '#1E90FF'; // Blue (Order/Control)
+            }
+            if (atmosphere.some(m => m.includes('Chaos') || m.includes('Wild') || m.includes('Decay'))) {
+                return '#FF8C00'; // Orange (Chaos/Wildness)
+            }
+            return '#6A5ACD'; // Default Purple
+        }
+
+
+        // --- CRITICALLY UPGRADED: The New, More Powerful applyLens function ---
+        async function applyLens(lensName, btnElement = null, isRefresh = false) {
+            if (!isRefresh) { // Only log when user actively clicks
+                console.log(`Applying ${lensName} lens...`);
+            }
+            currentLens = lensName;
+            document.querySelectorAll('.lenses button').forEach(b => b.classList.remove('active'));
+            if (btnElement) btnElement.classList.add('active');
+            else document.querySelector(`.lenses button[data-lens="${lensName}"]`)?.classList.add('active');
+            
+            let updates = [];
+            const allNodes = nodes.get({ returnType: "Object" });
+            
+            // Fetch graph snapshot again to get all current edge data for potency calculation
+            const graphRes = await fetch('/admin/graph_snapshot');
+            const graphData = await graphRes.json();
+            const potencyMap = calculatePotencyMap(graphData); // New helper to calculate total potency
+
+            if (lensName === 'structural') {
+                for (const nodeId in allNodes) {
+                    const original = originalNodeData[nodeId];
+                    updates.push({
+                        id: original.id,
+                        color: groupColors[original.group] || groupColors.default,
+                        size: original.size, // Reset size
+                    });
+                }
+            } else if (lensName === 'potency') { // <--- The Atmosphere/Potency Lens
+                const atmospheresRes = await fetch('/admin/regions/atmospheres');
+                const atmosphereData = (await atmospheresRes.json()).atmospheres;
+                
+                for (const nodeId in allNodes) {
+                    const original = originalNodeData[nodeId];
+                    const totalPotency = potencyMap[nodeId] || 0;
+                    
+                    if (original.group === 'Region') {
+                        const atmosphere = atmosphereData[original.label.replace(/ /g, '_')] || [];
+                        updates.push({
+                            id: original.id,
+                            // Color regions based on the dominant atmosphere
+                            color: calculateAtmosphereColor(atmosphere), 
+                            size: 40 + Math.min(20, totalPotency) // Regions size reflects their total influence
+                        });
+                    } else if (original.group === 'WorldObject' || original.group === 'Player' || original.group === 'NPC') {
+                        updates.push({
+                            id: original.id,
+                            // Size increases based on how many potent relationships they are involved in
+                            size: original.size + (totalPotency * 3), 
+                            color: totalPotency > 0 ? '#FF5733' : '#404040', // Glow orange if potent
+                        });
+                    } else {
+                        updates.push({ id: original.id, color: '#404040' }); // Fade non-relevant nodes
+                    }
+                }
+            } else if (lensName === 'political') {
+                const res = await fetch('/admin/political_map');
+                const politicalData = (await res.json()).political_map;
+                const factionColors = { "Clocktenet": "#00BFFF", "Ember_Pact": "#DC143C", "Null_Choir": "#808080", "Kindred_Star": "#FFD700" };
+                for (const nodeId in allNodes) {
+                    const original = originalNodeData[nodeId];
+                    const faction = politicalData[original.id];
+                    updates.push({
+                        id: original.id,
+                        color: faction ? factionColors[faction] : '#404040', // Fade out neutral nodes
+                    });
+                }
+            } else if (lensName === 'historical') {
+                const res = await fetch('/world/recent_activity_heatmap');
+                const heatmapData = (await res.json()).heatmap;
+                for (const nodeId in allNodes) {
+                    const original = originalNodeData[nodeId];
+                    const activity = heatmapData[original.id] || 0;
+                    updates.push({
+                        id: original.id,
+                        size: original.size + (activity * 10), // Grow based on activity
+                        color: activity > 0 ? '#ff4d4d' : '#404040', // Glow if active, otherwise fade
+                    });
+                }
+            }
+            nodes.update(updates);
+        }
+
+        // --- All other JavaScript functions (inspectNode, fetchLoomStatus, etc.) remain unchanged ---
+        async function inspectNode(nodeId) {
+            const inspector = document.getElementById('node-inspector');
+            inspector.innerHTML = `<span aria-busy="true">Loading node details...</span>`;
+            try {
+                const response = await fetch(`/admin/nodes/${nodeId}/inspect`);
+                if (!response.ok) throw new Error('Node not found or API error');
+                const data = await response.json();
+                
+                const node = originalNodeData[nodeId] || {};
+                const nodeName = node.label || data.properties.name.replace(/_/g, ' ');
+                const nodeType = node.group || data.properties.labels[0];
+
+                // --- MODIFIED: Include Atmosphere/Potency info directly in inspector ---
+                let atmosphereMotifs = data.properties.atmosphere || [];
+                let atmosphereHtml = '';
+                if (nodeType === 'Region' && atmosphereMotifs.length > 0) {
+                    atmosphereHtml = `<h6>Atmosphere:</h6><p>${atmosphereMotifs.map(m => `<code>${m}</code>`).join(' ')}</p>`;
+                }
+                
+                let propertiesHtml = `<hgroup><h4>${nodeName}</h4><h6>Type: ${nodeType} | ID: ${nodeId}</h6></hgroup>${atmosphereHtml}<h5>Properties</h5>`;
+                for (const [key, value] of Object.entries(data.properties)) {
+                    // Filter out properties handled separately or system properties
+                    if (!['name', 'text', 'detail', 'atmosphere', 'state'].includes(key)) propertiesHtml += `<p><code>${key}</code>: ${value}</p>`;
+                }
+                // --- END MODIFIED ---
+
+
+                let motifsHtml = '<h5>Whispers of the Soul (Motifs)</h5>';
+                if (data.motifs && data.motifs.length > 0) {
+                    data.motifs.forEach(motif => {
+                        motifsHtml += `<div class="motif-item"><p><code>${motif}</code></p><button class="secondary outline" onclick="removeMotif(${nodeId}, '${motif}')">Remove</button></div>`;
+                    });
+                } else {
+                    motifsHtml += '<p>No motifs attached.</p>';
+                }
+
+                let historyHtml = '<h5>Recent History</h5>';
+                if (data.history && data.history.length > 0) {
+                    historyHtml += `<p>${data.history.join('<br>')}</p>`;
+                } else {
+                    historyHtml += '<p>No recent events.</p>';
+                }
+
+                const addMotifHtml = `<hr><h6>Bestow a Memory</h6>
+                    <input type="text" id="add-motif-name-${nodeId}" placeholder="New Motif Name">
+                    <button onclick="addMotif(${nodeId})">Bestow</button>`;
+
+                inspector.innerHTML = propertiesHtml + motifsHtml + historyHtml + addMotifHtml;
+            } catch (error) {
+                inspector.innerHTML = `<p>Failed to load node details.</p><p><small>${error.message}</small></p>`;
+            }
+        }
+        
+        async function addMotif(nodeId) {
+            const motifName = document.getElementById(`add-motif-name-${nodeId}`).value;
+            if (!motifName) return;
+            await fetch('/admin/nodes/add_motif', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({node_id: nodeId, motif_name: motifName}) });
+            inspectNode(nodeId);
+        }
+
+        async function removeMotif(nodeId, motifName) {
+            await fetch('/admin/nodes/remove_motif', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({node_id: nodeId, motif_name: motifName}) });
+            inspectNode(nodeId);
+        }
+
+        async function fetchLoomStatus() {
+            try {
+                const response = await fetch('/loom/status');
+                const data = await response.json();
+                document.getElementById('loom-status-feed').textContent = `${new Date().toLocaleTimeString()}: ${data.current_activity}`;
+            } catch (error) {
+                document.getElementById('loom-status-feed').textContent = "Failed to connect to Loom.";
+            }
+        }
+
+        async function fetchWorldEvents() {
+            try {
+                const response = await fetch('/world/events');
+                if (!response.ok) return;
+                const data = await response.json();
+                renderChronicleFeed(data.events);
+            } catch (error) {
+                console.error("Failed to fetch world events:", error);
+            }
+        }
+
+        function renderChronicleFeed(events) {
+            const feed = document.getElementById('chronicle-feed');
+            feed.innerHTML = '';
+            if (events.length === 0) {
+                feed.innerHTML = '<p>No significant events in the last 5 minutes.</p>';
+                return;
+            }
+            events.forEach(event => {
+                const article = document.createElement('article');
+                let eventType = event.type;
+                if (eventType.includes('Loom')) eventType = 'Loom';
+                article.dataset.eventType = eventType;
+                
+                article.innerHTML = `<strong>[${event.type}]</strong> ${event.detail} <footer><small>${event.time_str} UTC</small></footer>`;
+                feed.appendChild(article);
+            });
+        }
+        
+        function filterFeed(eventType) {
+            const feed = document.getElementById('chronicle-feed');
+            feed.querySelectorAll('article').forEach(article => {
+                if (eventType === 'all' || article.dataset.eventType === eventType) {
+                    article.style.display = 'block';
+                } else {
+                    article.style.display = 'none';
+                }
+            });
+        }
+
+        async function seedGlimmer() {
+            const text = document.getElementById('glimmer-text').value;
+            const target = document.getElementById('glimmer-target').value;
+            if (!text || !target) { alert("Please provide both text and a target for the Glimmer."); return; }
+            await fetch('/writer/seed_glimmer', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: text, source_node: target, veracity: 0.9}) });
+            alert("Glimmer has been released into the whispers.");
+            fetchInitialData();
+        }
+
+        async function proposeTension() {
+            const node1 = document.getElementById('tension-node1').value;
+            const node2 = document.getElementById('tension-node2').value;
+            const type = document.getElementById('tension-type').value;
+            if (!node1 || !node2 || !type) { alert("Please fill all fields to propose a tension."); return; }
+            await fetch('/writer/propose_tension', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({node1_name: node1, node2_name: node2, tension_type: type}) });
+            alert("Tension has been proposed to the Loom.");
+            fetchInitialData();
+        }
+    </script>
+</body>
+</html>
